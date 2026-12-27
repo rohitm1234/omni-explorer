@@ -1,0 +1,2 @@
+python -m PyInstaller --noconfirm --onedir --copy-metadata gdown --name OmniDriveLink DriveLink.py
+Copy dist/OmniDriveLink to DriveLink beside Omni Explorer.exe.

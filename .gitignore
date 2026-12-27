@@ -1,0 +1,14 @@
+/target/
+/clients/
+*.exe
+*.dll
+*.part
+*.log
+*.conf
+*.json
+.env*
+*.pem
+*.key
+
+*.bin
+/connections/

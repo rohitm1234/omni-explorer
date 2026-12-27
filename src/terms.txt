@@ -1,0 +1,26 @@
+Omni Explorer   /   v0.9.4
+
+Terms of service
+
+
+Effective 22 December 2026. Omni Explorer is an independent Windows file manager. Google does not sponsor or endorse it. The app has no subscription fee. Your storage or internet provider may apply charges and quotas.
+
+
+Software license
+
+Omni Explorer’s original code is available under the MIT license. Its permissions and conditions apply to the software. The portable release includes rclone and other components under their own licenses. See the included third-party notices.
+
+
+Your files and accounts
+
+You keep your rights to your files. Use only accounts and content you have permission to access, follow your providers’ terms and respect others’ privacy. You are responsible for checking destinations, sharing permissions, local credentials and backups.
+
+
+Availability and warranty
+
+Third-party services may change, restrict or interrupt access. Transfers can fail. Verify important copies before removing an original. The software is provided as is under the MIT license, subject to rights that cannot be excluded under applicable law.
+
+
+Support
+
+See setup and support or contact rzemediacreations@gmail.com. Read the privacy policy before connecting an account.

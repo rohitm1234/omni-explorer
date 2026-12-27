@@ -1,0 +1,21 @@
+[package]
+name = "omni-explorer"
+version = "0.9.4"
+edition = "2024"
+license = "MIT"
+description = "A dual-pane desktop file manager for Windows and cloud storage"
+
+[dependencies]
+arboard={version="3.7",default-features=false}
+windows-sys={version="0.61",features=["Win32_Storage_FileSystem","Win32_Networking_WinHttp","Win32_Security_Cryptography","Win32_NetworkManagement_IpHelper","Win32_NetworkManagement_Ndis"]}
+eframe = {version="0.31",default-features=false,features=["glow","default_fonts"]}
+serde_json="1"
+md5="0.8"
+tempfile="3"
+image={version="0.25",default-features=false,features=["png","ico","jpeg"]}
+[build-dependencies]
+winresource="0.1"
+image={version="0.25",default-features=false,features=["png","ico","jpeg"]}
+
+
+
