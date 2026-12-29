@@ -796,6 +796,11 @@ impl App {
                 if was_active && j.status == "Completed" {
                     self.completion_notice = Some((format!("{} finished", j.task.name), std::time::Instant::now()));
                     unsafe { MessageBeep(0x00000040); }
+                    if let Ok(exe) = env::current_exe() {
+                        let _ = Command::new(exe.with_file_name("OmniTools.exe"))
+                            .arg("notify").arg(&j.task.name)
+                            .creation_flags(0x08000000).spawn();
+                    }
                 }
                 let side = Path::new(&j.task.dst).is_absolute() as usize;
                 if parent(&j.task.dst) == self.panes[side].path {
@@ -831,11 +836,24 @@ impl App {
         }
         if self.taskbar_update.is_none_or(|at| at.elapsed() > std::time::Duration::from_millis(500)) {
             let active: Vec<_> = self.jobs.iter().filter(|j| j.active() && j.task.down).collect();
-            if active.is_empty() { set_taskbar_progress(None); }
+            if active.is_empty() {
+                set_taskbar_progress(None);
+                c.send_viewport_cmd(ViewportCommand::Title("Omni Explorer v0.9.5".into()));
+            }
             else {
                 let done: u64 = active.iter().map(|j| j.m.done.load(Relaxed)).sum();
                 let total: u64 = active.iter().map(|j| j.m.total.load(Relaxed).max(j.task.size)).sum();
                 set_taskbar_progress(Some((done, total.max(done + 1))));
+                let paused = active.iter().all(|j| j.m.pause.load(Relaxed));
+                let progress = if total > 0 {
+                    format!("{:.0}%", (done as f64 / total as f64 * 100.).min(100.))
+                } else {
+                    format!("{} downloaded", bytes(done))
+                };
+                c.send_viewport_cmd(ViewportCommand::Title(format!(
+                    "{} · {} · Omni Explorer v0.9.5",
+                    if paused { "Paused" } else { "Downloading" }, progress
+                )));
             }
             self.taskbar_update = Some(std::time::Instant::now());
         }

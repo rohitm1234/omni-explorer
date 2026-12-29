@@ -67,7 +67,15 @@
   let enabled = true;
   const folderPath = /^\/drive\/(?:u\/\d+\/)?folders\/[\w-]{10,200}\/?$/;
   const folder = makeButton("↓ Download folder", "omni-drive-header-button",
-    () => folderPath.test(location.pathname) ? location.href : null);
+    () => {
+      if (!folderPath.test(location.pathname)) return null;
+      const url = new URL(location.href);
+      const suffix = /\s+[-–]\s+Google Drive.*$/;
+      if (suffix.test(document.title)) {
+        url.hash = "omni-name=" + encodeURIComponent(document.title.replace(suffix, "").trim());
+      }
+      return url.href;
+    });
   folder.id = BUTTON_ID;
   folder.title = "Download this folder with Omni Explorer";
 
@@ -111,7 +119,6 @@
         const dir = card.querySelector('[data-mime-type*="apps.folder"],[aria-label^="Folder " i],a[href*="/folders/"]') ||
           /\bfolder\b/i.test(card.getAttribute("aria-label") || "") || el.dataset.mimeType?.endsWith(".folder");
         const url = location.origin + (dir ? "/drive/folders/"+id : "/file/d/"+id+"/view");
-        if (dir) return url;
         const name = card.querySelector('.KL4NAf, [data-tooltip]')?.textContent.trim() ||
           card.getAttribute("aria-label")?.split(", ")[0]?.trim();
         return name ? url + "#omni-name=" + encodeURIComponent(name) : url;

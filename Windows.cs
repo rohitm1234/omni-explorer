@@ -176,6 +176,22 @@ class OmniWindows {
    Install(args.Length>0 && args[0]=="--update");
 #else
    if(args.Length==0)return;
+   if(args[0]=="notify"){
+    using(var icon=new NotifyIcon())
+    using(var timer=new Timer()){
+     icon.Icon=Icon.ExtractAssociatedIcon(Bin);
+     icon.Text="Omni Explorer";
+     icon.BalloonTipTitle="Download completed";
+     icon.BalloonTipText=args.Length>1?args[1]:"Your download is ready.";
+     icon.BalloonTipIcon=ToolTipIcon.Info;
+     icon.BalloonTipClicked+=delegate {Process.Start(Bin);Application.ExitThread();};
+     timer.Interval=12000;
+     timer.Tick+=delegate {Application.ExitThread();};
+     icon.Visible=true;timer.Start();icon.ShowBalloonTip(10000);
+     try{Application.Run();}finally{icon.Visible=false;}
+    }
+    return;
+   }
    if(args[0]=="uninstall"){
     
     CheckClosed();

@@ -14,6 +14,7 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 #[derive(Default)]
 pub struct Meter {
+    pub drive_folder_name: std::sync::Mutex<Option<String>>,
     pub published: std::sync::Mutex<Option<std::path::PathBuf>>,
     pub limit: AtomicU64,
     pub replace: AtomicBool,
@@ -97,6 +98,10 @@ impl Job {
             if let Some(name) = self.drive_name.take().and_then(|worker| worker.join().ok().flatten()) {
                 self.task.name = name;
             }
+        }
+        if let Some(name) = self.m.drive_folder_name.lock().ok().and_then(|mut name| name.take()) {
+            self.task.name = name;
+            self.drive_name = None;
         }
         if !self.active() {
             return false;

@@ -124,6 +124,16 @@ pub fn resolve_name(url: &str) -> Option<String> {
         .then(|| name.to_owned())
 }
 
+fn hide_staging_folder(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetFileAttributesW(path: *const u16, attributes: u32) -> i32;
+    }
+    let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    unsafe { SetFileAttributesW(wide.as_ptr(), 0x2); }
+}
+
 pub fn download(t: &Task, m: &transfer::Meter) -> Result<(), String> {
     use std::{
         io::{BufRead, BufReader, Read},
@@ -133,9 +143,12 @@ pub fn download(t: &Task, m: &transfer::Meter) -> Result<(), String> {
     let base = Path::new(&t.dst);
     let stage = tempfile::Builder::new()
         .prefix(".omni-")
+        .suffix(".part")
         .tempdir_in(base.parent().ok_or("Missing destination folder")?)
         .map_err(|e| e.to_string())?;
     let output = stage.path();
+    hide_staging_folder(output);
+    let mut folder_named = !t.dir;
     loop {
         if m.cancel.load(Relaxed) {
             return Err("Cancelled".into());
@@ -172,6 +185,16 @@ pub fn download(t: &Task, m: &transfer::Meter) -> Result<(), String> {
             text
         });
         loop {
+            if !folder_named {
+                if let Some(dir) = std::fs::read_dir(output).ok().into_iter().flatten()
+                    .flatten().find(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                {
+                    if let Ok(mut name) = m.drive_folder_name.lock() {
+                        *name = Some(dir.file_name().to_string_lossy().into_owned());
+                        folder_named = true;
+                    }
+                }
+            }
             while let Ok(n) = rx.try_recv() {
                 m.done.store(n, Relaxed);
             }
