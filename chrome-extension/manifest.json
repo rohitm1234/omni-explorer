@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Omni Explorer for Google Drive",
+  "version": "1.0.4",
+  "description": "Download Google Drive files or folders with Omni Explorer.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5M3m0b1QPnjXI/OUUnOCuUiMw0qr7M6lyL7/uYWvDZhw8B2VSm8CZLl+2ZNb7j3Dj5xLcURfG3BxLJB27W5G7sUA0hciTrgkVx1FNYnMQvUPcjptqw3O6l0Et+QFD0EYm4NTx9KbxAsDydfnpxgVdcmHA43GwZYnF49C+NHo9VtPjBDqU3BNOcwJkgkSXLv4FXjHc1Hifu1DBbys4rX0lftC7AGZvzhjHp72js4Ovj4yzBIW68HXmxK9VjBhN+tb6pp9u0f6wcROgDan9Yj8eyQ87AKchUBz2ogY6mehQJL2pM5hBwZPMTBmhIJeznSnNpWjAS6PPflux5lJvfe3lQIDAQAB",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://drive.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://drive.google.com/drive/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
