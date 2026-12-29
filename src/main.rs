@@ -2,6 +2,7 @@
 use eframe::egui::*;
 use std::{
     env,
+    io::{Read, Write},
     os::windows::process::CommandExt,
     path::Path,
     process::Command,
@@ -10,6 +11,7 @@ use std::{
 mod accounts;
 mod drive_link;
 mod identity;
+mod instance;
 mod layout;
 mod media;
 mod menus;
@@ -23,6 +25,112 @@ use layout::*;
 use std::sync::atomic::Ordering::Relaxed;
 use transfer::{Job, Task};
 const GREEN: Color32 = Color32::from_rgb(87, 232, 189);
+#[repr(C)]
+struct Guid { d1: u32, d2: u16, d3: u16, d4: [u8; 8] }
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn MessageBeep(kind: u32) -> i32;
+    fn EnumWindows(callback: unsafe extern "system" fn(*mut std::ffi::c_void, isize) -> i32, data: isize) -> i32;
+    fn GetWindowThreadProcessId(hwnd: *mut std::ffi::c_void, pid: *mut u32) -> u32;
+    fn IsWindowVisible(hwnd: *mut std::ffi::c_void) -> i32;
+}
+#[link(name = "ole32")]
+unsafe extern "system" {
+    fn CoInitializeEx(reserved: *mut std::ffi::c_void, coinit: u32) -> i32;
+    fn CoCreateInstance(clsid: *const Guid, outer: *mut std::ffi::c_void, context: u32, iid: *const Guid, out: *mut *mut std::ffi::c_void) -> i32;
+    fn CoUninitialize();
+}
+unsafe extern "system" fn find_main_window(hwnd: *mut std::ffi::c_void, data: isize) -> i32 {
+    let pair = unsafe { &mut *(data as *mut (u32, *mut std::ffi::c_void)) };
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid); }
+    if pid == pair.0 && unsafe { IsWindowVisible(hwnd) } != 0 { pair.1 = hwnd; return 0; }
+    1
+}
+fn set_taskbar_progress(progress: Option<(u64, u64)>) {
+    let clsid = Guid { d1:0x56fdf344, d2:0xfd6d, d3:0x11d0, d4:[0x95,0x8a,0x00,0x60,0x97,0xc9,0xa0,0x90] };
+    let iid = Guid { d1:0xea1afb91, d2:0x9e28, d3:0x4b86, d4:[0x90,0xe9,0x9e,0x9f,0x8a,0x5e,0xef,0xaf] };
+    unsafe {
+        if CoInitializeEx(std::ptr::null_mut(), 2) < 0 { return; }
+        let mut obj = std::ptr::null_mut();
+        if CoCreateInstance(&clsid, std::ptr::null_mut(), 1, &iid, &mut obj) >= 0 && !obj.is_null() {
+            let table = *(obj as *mut *mut *mut std::ffi::c_void);
+            let mut pair: (u32, *mut std::ffi::c_void) = (std::process::id(), std::ptr::null_mut());
+            EnumWindows(find_main_window, &mut pair as *mut _ as isize);
+            if !pair.1.is_null() {
+                let init: extern "system" fn(*mut std::ffi::c_void) -> i32 = std::mem::transmute(*table.add(3));
+                let state: extern "system" fn(*mut std::ffi::c_void, *mut std::ffi::c_void, u32) -> i32 = std::mem::transmute(*table.add(10));
+                let value: extern "system" fn(*mut std::ffi::c_void, *mut std::ffi::c_void, u64, u64) -> i32 = std::mem::transmute(*table.add(9));
+                init(obj);
+                if let Some((done, total)) = progress { state(obj, pair.1, 2); value(obj, pair.1, done.min(total), total.max(1)); }
+                else { state(obj, pair.1, 0); }
+            }
+            let release: extern "system" fn(*mut std::ffi::c_void) -> u32 = std::mem::transmute(*table.add(2));
+            release(obj);
+        }
+        CoUninitialize();
+    }
+}
+const CHROME_ORIGIN: &str = "chrome-extension://dimhohddhmfibhpmomnpckgbkcgdlnnd/";
+const CHROME_EXTENSION_VERSION: &str = "1.0.4";
+
+fn chrome_enabled() -> bool {
+    std::fs::read(accounts::home().join("workspace.bin"))
+                    .ok().and_then(|b| vault::protect(&b, false).ok())
+                    .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                    .and_then(|v| v["chrome_integration"].as_bool()).unwrap_or(true)
+}
+
+fn native_host() {
+    let mut input = std::io::stdin().lock();
+    let mut output = std::io::stdout().lock();
+    loop {
+        let mut header = [0u8; 4];
+        if input.read_exact(&mut header).is_err() { break; }
+        let len = u32::from_le_bytes(header) as usize;
+        if len > 1024 * 1024 { break; }
+        let mut bytes = vec![0; len];
+        if input.read_exact(&mut bytes).is_err() { break; }
+        let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        let response = match request["type"].as_str().unwrap_or("") {
+            "status" => {
+                let enabled = chrome_enabled();
+                serde_json::json!({"ok":true,"enabled":enabled,"extension_version":CHROME_EXTENSION_VERSION})
+            }
+            "download" => {
+                let url = request["url"].as_str().unwrap_or("");
+                let valid_drive_link = url.starts_with("https://drive.google.com/")
+                    && drive_link::parse(url).is_some();
+                if !chrome_enabled() {
+                    serde_json::json!({"ok":false,"error":"Chrome integration is disabled in Omni settings."})
+                } else if valid_drive_link {
+                    let mut cmd = Command::new(env::current_exe().unwrap());
+                    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).args(["--drive-link", url]).creation_flags(0x08000000);
+                    match cmd.spawn() {
+                        Ok(_) => serde_json::json!({"ok":true}),
+                        Err(e) => serde_json::json!({"ok":false,"error":e.to_string()}),
+                    }
+                } else { serde_json::json!({"ok":false,"error":"Expected a Google Drive file or folder URL."}) }
+            }
+            _ => serde_json::json!({"ok":false,"error":"Unknown request."}),
+        };
+        let Ok(body) = serde_json::to_vec(&response) else { break };
+        if output.write_all(&(body.len() as u32).to_le_bytes()).and_then(|_| output.write_all(&body)).and_then(|_| output.flush()).is_err() { break; }
+    }
+}
+
+fn install_chrome_host() {
+    let Ok(exe) = env::current_exe() else { return };
+    let dir = accounts::home();
+    if std::fs::create_dir_all(&dir).is_err() { return; }
+    let manifest = dir.join("chrome-host.json");
+    let data = serde_json::json!({"name":"com.omni.explorer","description":"Omni Explorer Google Drive handoff","path":exe,"type":"stdio","allowed_origins":[CHROME_ORIGIN]});
+    if std::fs::write(&manifest, data.to_string()).is_err() { return; }
+    let mut reg = Command::new("reg.exe");
+    reg.args(["add", "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.omni.explorer", "/ve", "/t", "REG_SZ", "/d"])
+        .arg(manifest).arg("/f").creation_flags(0x08000000);
+    let _ = reg.output();
+}
 
 fn client_dir() -> std::path::PathBuf {
     accounts::clients()
@@ -151,6 +259,8 @@ struct App {
     oauth_path: String,
     imported: Option<std::path::PathBuf>,
     removing: Option<String>,
+    completion_notice: Option<(String, std::time::Instant)>,
+    taskbar_update: Option<std::time::Instant>,
 }
 impl App {
     fn connect(&mut self, label: &str, provider: &str) {
@@ -681,7 +791,12 @@ impl App {
     fn update_jobs(&mut self, c: &Context) {
         let mut refresh = [false, false];
         for j in &mut self.jobs {
+            let was_active = j.active();
             if j.tick() {
+                if was_active && j.status == "Completed" {
+                    self.completion_notice = Some((format!("{} finished", j.task.name), std::time::Instant::now()));
+                    unsafe { MessageBeep(0x00000040); }
+                }
                 let side = Path::new(&j.task.dst).is_absolute() as usize;
                 if parent(&j.task.dst) == self.panes[side].path {
                     refresh[side] = true
@@ -713,6 +828,16 @@ impl App {
             || self.panes.iter().any(|p| p.loading.is_some())
         {
             c.request_repaint_after(std::time::Duration::from_millis(100))
+        }
+        if self.taskbar_update.is_none_or(|at| at.elapsed() > std::time::Duration::from_millis(500)) {
+            let active: Vec<_> = self.jobs.iter().filter(|j| j.active() && j.task.down).collect();
+            if active.is_empty() { set_taskbar_progress(None); }
+            else {
+                let done: u64 = active.iter().map(|j| j.m.done.load(Relaxed)).sum();
+                let total: u64 = active.iter().map(|j| j.m.total.load(Relaxed).max(j.task.size)).sum();
+                set_taskbar_progress(Some((done, total.max(done + 1))));
+            }
+            self.taskbar_update = Some(std::time::Instant::now());
         }
         if self.closing && !self.jobs.iter().any(Job::active) {
             c.send_viewport_cmd(ViewportCommand::Close)
@@ -1142,7 +1267,6 @@ fn explorer_pointer(c: &Context) -> Option<Pos2> {
         fn GetCursorPos(p: *mut Point) -> i32;
         fn WindowFromPoint(p: Point) -> isize;
         fn GetAncestor(hwnd: isize, flag: u32) -> isize;
-        fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
         fn ScreenToClient(hwnd: isize, p: *mut Point) -> i32;
     }
     unsafe {
@@ -1152,7 +1276,7 @@ fn explorer_pointer(c: &Context) -> Option<Pos2> {
         }
         let hwnd = GetAncestor(WindowFromPoint(Point { x: p.x, y: p.y }), 2);
         let mut pid = 0;
-        GetWindowThreadProcessId(hwnd, &mut pid);
+        GetWindowThreadProcessId(hwnd as *mut std::ffi::c_void, &mut pid);
         if pid != std::process::id() || ScreenToClient(hwnd, &mut p) == 0 {
             return None;
         }
@@ -1173,6 +1297,18 @@ fn companion(action: &str) -> std::io::Result<()> {
 }
 impl eframe::App for App {
     fn update(&mut self, c: &Context, _: &mut eframe::Frame) {
+        let requests = instance::take_requests();
+        if !requests.is_empty() {
+            c.send_viewport_cmd(ViewportCommand::Visible(true));
+            c.send_viewport_cmd(ViewportCommand::Minimized(false));
+            c.send_viewport_cmd(ViewportCommand::Focus);
+            for link in requests {
+                if !link.is_empty() && !self.queue_drive_item(&link) {
+                    self.msg = "Could not queue that Google Drive item. Check the link and Downloads folder.".into();
+                }
+            }
+        }
+        c.request_repaint_after(std::time::Duration::from_millis(350));
         if c.input(|i| i.viewport().close_requested())
             && !self.closing
             && self
@@ -1185,6 +1321,20 @@ impl eframe::App for App {
         }
         self.update_jobs(c);
         self.drive_link(c);
+        if let Some((text, at)) = &self.completion_notice {
+            if at.elapsed() < std::time::Duration::from_secs(5) {
+                Area::new(Id::new("omni-completion-glass"))
+                    .anchor(Align2::RIGHT_TOP, vec2(-24., 24.))
+                    .show(c, |u| {
+                        Frame::new().fill(Color32::from_rgba_unmultiplied(25, 35, 42, 224))
+                            .stroke(Stroke::new(1., Color32::from_rgba_unmultiplied(180, 230, 240, 100)))
+                            .corner_radius(14.).shadow(Shadow { offset: [0, 5], blur: 22, spread: 0, color: Color32::from_black_alpha(90) })
+                            .inner_margin(Margin::symmetric(18, 13)).show(u, |u| {
+                                u.horizontal(|u| { u.label(RichText::new("✓").color(GREEN).size(18.)); u.label(RichText::new(text).color(Color32::WHITE).strong()); });
+                            });
+                    });
+            } else { self.completion_notice = None; }
+        }
         let visible: Vec<_> = self
             .google
             .iter()
@@ -1680,9 +1830,23 @@ impl Drop for App {
     }
 }
 fn main() -> eframe::Result {
+    let args: Vec<String> = env::args().collect();
+    if args.get(1).is_some_and(|a| a == "--native-host" || a == CHROME_ORIGIN) {
+        native_host();
+        return Ok(());
+    }
+    let link = args.iter().position(|arg| arg == "--drive-link")
+        .and_then(|index| args.get(index + 1))
+        .map(String::as_str);
+    let Some(_window_lock) = instance::launch(link).map_err(|error| {
+        eframe::Error::AppCreation(Box::new(error))
+    })? else {
+        return Ok(());
+    };
     let mut app = App::default();
     app.accounts.load();
     app.restore();
+    install_chrome_host();
     if app.st.check_updates {
         let _ = companion("auto");
     }
@@ -1708,7 +1872,7 @@ fn main() -> eframe::Result {
         height: 256,
     };
     eframe::run_native(
-        "Omni Explorer",
+        "Omni Explorer v0.9.5",
         eframe::NativeOptions {
             viewport: ViewportBuilder::default()
                 .with_icon(icon.clone())

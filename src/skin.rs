@@ -85,12 +85,13 @@ impl App {
         }
         label(
             u,
-            rect(x + 84., y - 18., 144., 36.),
+            rect(x + 84., y - 16., 144., 22.),
             if w < 855. { "Omni" } else { "Omni Explorer" },
-            21.,
+            18.5,
             TEXT,
             true,
         );
+        label(u, rect(x + 85., y + 5., 140., 14.), "v0.9.5", 10.5, MUTED, false);
         let start = x + if w < 855. { 150. } else { 232. };
         let edge = r.right() - if w < 850. { 169. } else { 245. };
         let gift = if w >= 1080. { 142. } else { 34. };

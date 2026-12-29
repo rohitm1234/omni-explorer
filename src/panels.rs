@@ -352,6 +352,13 @@ impl App {
                         &mut self.st.check_updates,
                         tint,
                     );
+                    toggle(
+                        u,
+                        "Chrome Drive integration",
+                        "Show Download with Omni in Google Drive and send folders to Downloads.",
+                        &mut self.st.chrome_integration,
+                        tint,
+                    );
                     if link(u, "\u{e72c}", "Check for updates now") && companion("check").is_err() {
                         self.msg = "OmniTools.exe is missing from the app folder.".into();
                     }

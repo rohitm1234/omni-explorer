@@ -6,6 +6,13 @@ pub struct Link {
     pub dest: String,
 }
 impl App {
+    pub fn queue_drive_item(&mut self, link: &str) -> bool {
+        let Some((url, id)) = parse(link) else { return false };
+        let Some(root) = downloads_folder() else { return false };
+        self.queue_link(url, id, &root);
+        self.expanded = true;
+        true
+    }
     pub fn drive_link(&mut self, c: &Context) {
         if !self.link.open
             && c.input(|i| {
@@ -55,13 +62,12 @@ impl App {
                 );
                 u.label("Destination folder");
                 u.add(TextEdit::singleline(&mut self.link.dest).desired_width(f32::INFINITY));
-                u.small("Downloads use a separate folder for this link. Google download limits apply. Resume depends on Google supporting partial downloads.");
+                u.small("Files and folders keep their Drive names. Google download limits apply. Resume depends on Google supporting partial downloads.");
                 if u.button("Download").clicked() {
                     match parse(&self.link.url){
  Some((url,id)) if Path::new(&self.link.dest).is_absolute() =>{
- let name=format!("Drive-{id}");
- let dst=Path::new(&self.link.dest).join(&name).to_string_lossy().into_owned();
- self.add_job(Task{src:url,dst,name,dir:true,down:true,size:0},false);
+ let root = Path::new(&self.link.dest).to_path_buf();
+ self.queue_link(url, id, &root);
  self.link.open=false;
  },
  _=>self.msg="Use a drive.google.com file or folder link and an absolute destination path.".into()
@@ -101,6 +107,23 @@ pub(super) fn parse(s: &str) -> Option<(String, String)> {
     }
     Some((s.into(), id.into()))
 }
+fn helper() -> std::io::Result<std::path::PathBuf> {
+    Ok(env::current_exe()?.with_file_name("DriveLink").join("OmniDriveLink.exe"))
+}
+
+pub fn resolve_name(url: &str) -> Option<String> {
+    let output = Command::new(helper().ok()?)
+        .args(["--name", url])
+        .creation_flags(0x08000000)
+        .output()
+        .ok()?;
+    if !output.status.success() { return None; }
+    let name = String::from_utf8(output.stdout).ok()?;
+    let name = name.trim();
+    (!name.is_empty() && name.len() <= 1024 && !name.chars().any(char::is_control))
+        .then(|| name.to_owned())
+}
+
 pub fn download(t: &Task, m: &transfer::Meter) -> Result<(), String> {
     use std::{
         io::{BufRead, BufReader, Read},
@@ -108,17 +131,11 @@ pub fn download(t: &Task, m: &transfer::Meter) -> Result<(), String> {
         time::Duration,
     };
     let base = Path::new(&t.dst);
-    let stage = if !t.dir {
-        Some(
-            tempfile::Builder::new()
-                .prefix(".omni-")
-                .tempdir_in(base.parent().ok_or("Missing Downloads folder")?)
-                .map_err(|e| e.to_string())?,
-        )
-    } else {
-        None
-    };
-    let output = stage.as_ref().map_or(base, |d| d.path());
+    let stage = tempfile::Builder::new()
+        .prefix(".omni-")
+        .tempdir_in(base.parent().ok_or("Missing destination folder")?)
+        .map_err(|e| e.to_string())?;
+    let output = stage.path();
     loop {
         if m.cancel.load(Relaxed) {
             return Err("Cancelled".into());
@@ -129,12 +146,7 @@ pub fn download(t: &Task, m: &transfer::Meter) -> Result<(), String> {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        let mut p = Command::new(
-            env::current_exe()
-                .map_err(|e| e.to_string())?
-                .with_file_name("DriveLink")
-                .join("OmniDriveLink.exe"),
-        )
+        let mut p = Command::new(helper().map_err(|e| e.to_string())?)
         .arg(&t.src)
         .arg(output)
         .arg(m.limit.load(Relaxed).to_string())
@@ -179,8 +191,9 @@ pub fn download(t: &Task, m: &transfer::Meter) -> Result<(), String> {
                     let text = errors.join().unwrap_or_default();
                     m.total.store(m.done.load(Relaxed), Relaxed);
                     return if code.success() {
-                        if let Some(dir) = &stage {
-                            publish_file(dir.path()).map_err(|e| e.to_string())?;
+                        let path = publish_file(stage.path()).map_err(|e| e.to_string())?;
+                        if let Ok(mut published) = m.published.lock() {
+                            *published = Some(path);
                         }
                         Ok(())
                     } else {
@@ -318,23 +331,26 @@ impl App {
     }
 }
 
-fn publish_file(stage: &Path) -> std::io::Result<()> {
+fn publish_file(stage: &Path) -> std::io::Result<std::path::PathBuf> {
     use std::io::{Error, ErrorKind};
     let mut entries = std::fs::read_dir(stage)?;
     let file = entries
         .next()
         .ok_or(Error::other("Google returned no file"))??;
-    if entries.next().is_some() || !file.file_type()?.is_file() {
-        return Err(Error::other("Expected one Google Drive file"));
+    if entries.next().is_some() || file.file_type()?.is_symlink() {
+        return Err(Error::other("Expected one Google Drive item"));
     }
     let path = file.path();
     let root = stage.parent().ok_or(Error::other("Missing destination"))?;
     for i in 0..10000 {
         let mut name = file.file_name();
         if i > 0 {
-            name = path.file_stem().unwrap().to_owned();
+            let is_dir = file.file_type()?.is_dir();
+            name = if is_dir { file.file_name() } else {
+                path.file_stem().unwrap_or(path.as_os_str()).to_owned()
+            };
             name.push(format!(" ({i})"));
-            if let Some(ext) = path.extension() {
+            if let Some(ext) = path.extension().filter(|_| !is_dir) {
                 name.push(".");
                 name.push(ext);
             }
@@ -350,8 +366,9 @@ fn publish_file(stage: &Path) -> std::io::Result<()> {
                 .chain(Some(0))
                 .collect::<Vec<_>>()
         };
-        if unsafe { MoveFileW(wide(&path).as_ptr(), wide(&root.join(name)).as_ptr()) } != 0 {
-            return Ok(());
+        let destination = root.join(name);
+        if unsafe { MoveFileW(wide(&path).as_ptr(), wide(&destination).as_ptr()) } != 0 {
+            return Ok(destination);
         }
         let err = Error::last_os_error();
         if err.kind() != ErrorKind::AlreadyExists {

@@ -14,6 +14,7 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 #[derive(Default)]
 pub struct Meter {
+    pub published: std::sync::Mutex<Option<std::path::PathBuf>>,
     pub limit: AtomicU64,
     pub replace: AtomicBool,
     pub suspend: AtomicBool,
@@ -43,6 +44,8 @@ pub struct Job {
     pub status: String,
     pub speed: f64,
     last: (Instant, u64),
+    drive_name: Option<JoinHandle<Option<String>>>,
+    asked_drive_name: bool,
 }
 impl Job {
     pub fn new(task: Task) -> Self {
@@ -55,6 +58,8 @@ impl Job {
             status: "Queued".into(),
             speed: 0.,
             last: (Instant::now(), 0),
+            drive_name: None,
+            asked_drive_name: false,
         }
     }
     pub fn active(&self) -> bool {
@@ -79,6 +84,20 @@ impl Job {
         }))
     }
     pub fn tick(&mut self) -> bool {
+        if self.task.name.starts_with("Drive-")
+            && matches!(self.status.as_str(), "Queued" | "On hold" | "Interrupted" | "Transferring")
+            && !self.asked_drive_name
+            && super::drive_link::parse(&self.task.src).is_some()
+        {
+            self.asked_drive_name = true;
+            let url = self.task.src.clone();
+            self.drive_name = Some(spawn(move || super::drive_link::resolve_name(&url)));
+        }
+        if self.drive_name.as_ref().is_some_and(|worker| worker.is_finished()) {
+            if let Some(name) = self.drive_name.take().and_then(|worker| worker.join().ok().flatten()) {
+                self.task.name = name;
+            }
+        }
         if !self.active() {
             return false;
         }
@@ -109,6 +128,13 @@ impl Job {
                 .unwrap_or_else(|_| Err("Worker stopped".into()));
             self.status = match result {
                 Ok(()) => {
+                    if let Some(path) = self.m.published.lock().ok().and_then(|mut path| path.take()) {
+                        if let Some(name) = path.file_name() {
+                            self.task.name = name.to_string_lossy().into_owned();
+                        }
+                        self.task.dst = path.to_string_lossy().into_owned();
+                        self.drive_name = None;
+                    }
                     let n = self.m.skipped.load(Relaxed);
                     if n > 0 {
                         format!("Done · {n} skipped")

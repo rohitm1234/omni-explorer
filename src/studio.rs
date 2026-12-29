@@ -19,6 +19,7 @@ pub struct Studio {
     pub auto: bool,
     pub resume_downloads: bool,
     pub check_updates: bool,
+    pub chrome_integration: bool,
     pub palette: bool,
     pub query: String,
     pub find: bool,
@@ -47,6 +48,7 @@ fn store() -> std::path::PathBuf {
 }
 impl App {
     pub fn restore(&mut self) {
+        self.st.chrome_integration = true;
         let Ok(data) = fs::read(store()) else { return };
         let Some(v) = vault::protect(&data, false)
             .ok()
@@ -67,6 +69,11 @@ impl App {
             resume_downloads,
             check_updates
         );
+        if v["chrome_integration_version"].as_u64().unwrap_or(0) < 1 {
+            self.st.chrome_integration = true;
+        } else {
+            self.st.chrome_integration = v["chrome_integration"].as_bool().unwrap_or(true);
+        }
         self.paused = v["hold_queue"] == true;
         self.panes[1].gallery.details = v["details"] == true;
         for row in v["jobs"].as_array().into_iter().flatten() {
@@ -149,7 +156,7 @@ impl App {
             ]));
         }
         rows.reverse();
-        let raw=json!({"details":self.panes[1].gallery.details,"order":st.order,"hidden":st.hidden,"tint":st.tint,"bookmarks":st.bookmarks,"limit":st.limit,"auto":st.auto,"resume_downloads":st.resume_downloads,"check_updates":st.check_updates,"hold_queue":self.paused,"jobs":rows}).to_string();
+        let raw=json!({"details":self.panes[1].gallery.details,"order":st.order,"hidden":st.hidden,"tint":st.tint,"bookmarks":st.bookmarks,"limit":st.limit,"auto":st.auto,"resume_downloads":st.resume_downloads,"check_updates":st.check_updates,"chrome_integration":st.chrome_integration,"chrome_integration_version":1,"hold_queue":self.paused,"jobs":rows}).to_string();
         if raw == self.st.stash {
             return;
         }

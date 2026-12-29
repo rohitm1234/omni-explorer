@@ -37,8 +37,8 @@ class OmniWindows {
     throw new Exception("Close Omni Explorer, including the tray window, and try again.");
  }
 #if SETUP
- static void Install(){
-  if(!Ask("Install Omni Explorer "+Release.Number+" for your Windows account?\n\n"+Folder+"\n\nIncludes desktop and Start menu shortcuts."))return;
+ static void Install(bool silent=false){
+  if(!silent && !Ask("Install or update Omni Explorer "+Release.Number+" for your Windows account?\n\n"+Folder+"\n\nIncludes desktop and Start menu shortcuts."))return;
   CheckClosed();
   Directory.CreateDirectory(Folder);
   var stage=Directory.CreateDirectory(Path.Combine(Folder,Guid.NewGuid().ToString("N"))).FullName;
@@ -48,8 +48,10 @@ class OmniWindows {
     if(String.IsNullOrEmpty(entry.Name))continue;
     var norm=entry.FullName.Replace('\\','/');
     var slash=norm.IndexOf('/');
-    var rel=slash>=0?norm.Substring(slash+1):norm;
-    if(Array.Exists(Files,f=>String.Equals(f,rel,StringComparison.OrdinalIgnoreCase)) || rel.StartsWith("DriveLink/",StringComparison.OrdinalIgnoreCase)){
+    var rel=norm.StartsWith("Omni Explorer "+Release.Number+" Preview/",StringComparison.OrdinalIgnoreCase)
+     ? norm.Substring(slash+1) : norm;
+    if(Array.Exists(rel.Split('/'),part=>part==".." || part==".") || Path.IsPathRooted(rel) || rel.Contains(":"))continue;
+     if(Array.Exists(Files,f=>String.Equals(f,rel,StringComparison.OrdinalIgnoreCase)) || rel.StartsWith("DriveLink/",StringComparison.OrdinalIgnoreCase) || rel.StartsWith("chrome-extension/",StringComparison.OrdinalIgnoreCase)){
      var target=Path.Combine(stage,rel.Replace('/',Path.DirectorySeparatorChar));
      Directory.CreateDirectory(Path.GetDirectoryName(target));
      entry.ExtractToFile(target,true);
@@ -58,10 +60,12 @@ class OmniWindows {
   }
   var replaced=new System.Collections.Generic.List<string>();
   var stageItems=new System.Collections.Generic.List<string>(Files);
-  var dlStage=Path.Combine(stage,"DriveLink");
-  if(Directory.Exists(dlStage)){
-   foreach(var f in Directory.GetFiles(dlStage,"*",SearchOption.AllDirectories))
-    stageItems.Add(f.Substring(stage.Length+1));
+  foreach(var extra in new[]{"DriveLink","chrome-extension"}){
+   var extraStage=Path.Combine(stage,extra);
+   if(Directory.Exists(extraStage)){
+    foreach(var f in Directory.GetFiles(extraStage,"*",SearchOption.AllDirectories))
+     stageItems.Add(f.Substring(stage.Length+1));
+   }
   }
   try{
    foreach(var rel in stageItems){
@@ -97,10 +101,23 @@ class OmniWindows {
   }
   Shortcuts(true);
   Process.Start(Bin);
+  if(!silent && File.Exists(Path.Combine(Folder,"chrome-extension","manifest.json")) &&
+     Ask("Set up Download with Omni in Google Chrome?\n\nChrome requires you to enable Developer mode, click Load unpacked, and select the included chrome-extension folder.")){
+   var extension=Path.Combine(Folder,"chrome-extension");
+   var chrome=Array.Find(new[]{
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Google\Chrome\Application\chrome.exe"),
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),@"Google\Chrome\Application\chrome.exe"),
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Google\Chrome\Application\chrome.exe")
+   },File.Exists);
+   if(chrome!=null)Process.Start(chrome,"chrome://extensions/");
+   else Tell("Open chrome://extensions/ in Google Chrome. Select this folder with Load unpacked:\n\n"+extension);
+   Process.Start("explorer.exe","/select,\""+extension+"\"");
+  }
  }
 #else
  [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd,int n);
  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
  static void Tray(Process app){
   var h=app.MainWindowHandle;
   if(h==IntPtr.Zero)throw new Exception("Could not locate the Omni window. Please retry.");
@@ -110,7 +127,7 @@ class OmniWindows {
    icon.Text="Omni Explorer · Click to restore";
    icon.MouseClick+=delegate {Application.ExitThread();};
    timer.Interval=1000;
-   timer.Tick+=delegate {if(app.HasExited)Application.ExitThread();};
+   timer.Tick+=delegate {if(app.HasExited || IsWindowVisible(h))Application.ExitThread();};
    timer.Start();icon.Visible=true;
    try{ShowWindowAsync(h,0);Application.Run();}
    finally{icon.Visible=false;if(!app.HasExited){ShowWindowAsync(h,5);SetForegroundWindow(h);}}
@@ -148,7 +165,7 @@ class OmniWindows {
    using(var sha=SHA256.Create())
    using(var stream=File.OpenRead(file)){
     if(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","")!=bits[1])throw new Exception("Download changed.");
-    Process.Start(file);
+   Process.Start(file,"--update");
    }
   }
  }
@@ -156,7 +173,7 @@ class OmniWindows {
  [STAThread] static void Main(string[] args){
   try{
 #if SETUP
-   Install();
+   Install(args.Length>0 && args[0]=="--update");
 #else
    if(args.Length==0)return;
    if(args[0]=="uninstall"){

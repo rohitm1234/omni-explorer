@@ -1,13 +1,13 @@
 <p align="center"><img src="logo.png" width="108" alt="Omni Explorer logo"></p>
 
-# Omni Explorer 0.9.4
+# Omni Explorer 0.9.5
 
 **Free Air Explorer alternative for Windows x64 — Skip the ZIP. Transfer straight to your PC.**
 
 A dark, dual-pane file manager built with Rust, egui and rclone. Stop waiting for Google Drive to split and zip huge folders: browse cloud files on the left, your computer on the right, and drag in either direction to copy.
 
 <p>
-  <a href="https://github.com/rohitm1234/omni-explorer/releases/download/v0.9.4/Omni-Explorer-0.9.4-Setup.exe"><strong>Download 1-click Setup.exe</strong></a>
+  <a href="https://github.com/rohitm1234/omni-explorer/releases/download/v0.9.5/Omni-Explorer-0.9.5-Setup.exe"><strong>Download 1-click Setup.exe</strong></a>
   &nbsp;·&nbsp;
   <a href="https://rohitm1234.github.io/omni-explorer/">GitHub Pages</a>
   &nbsp;·&nbsp;
@@ -81,7 +81,7 @@ When contributing, describe the change, run cargo fmt and the tests, and use fic
 ## License
 
 Omni Explorer's original code is available under the MIT license. See LICENSE and THIRD-PARTY-NOTICES.txt. The generated logo is included with this project. rclone is distributed as a separate executable in the portable build. Its [source](https://github.com/rclone/rclone/tree/v1.76.1) and dependency terms are separate.
-## Windows 0.9.4 preview
+## Windows 0.9.5 preview
 
 Run the per-user Setup executable for desktop and Start menu shortcuts. Close the previous installed version first. Windows Settings > Apps > Installed apps removes program files and keeps your saved accounts and queue. Portable users should keep OmniTools.exe and rclone.exe beside the main executable.
 
@@ -95,6 +95,9 @@ Settings > Transfers offers two optional startup actions.
 The UI and transfer engine are Rust. The optional Windows helper uses the installed .NET Framework 4.5 or newer. Run BuildWindows.ps1 from the source directory and place OmniTools.exe beside the Rust executable. BuildWindows.ps1 -Setup embeds the packaged Windows ZIP from ../../outputs. Release.cs contains the public verification key. Keep your own private release key outside the source tree if distributing a fork.
 
 Public Drive link preview
-Open Settings > Transfers > Download public Drive link, or Ctrl+Shift+V. Paste a public file or folder link and select a local destination. Downloads are grouped in Drive-ID subfolders. Google may reject private, restricted or quota-limited links. Signed-in account fallback is not included in this preview.
-Pause and resume restart the request using saved partial data where supported. Cancel keeps files and partial data. Folder progress shows bytes present, including previous runs, and total size may be unavailable until completion.
+Open Settings > Transfers > Download public Drive link, or Ctrl+Shift+V. Paste a public file or folder link and select a local destination. Items are saved under their Drive names directly in the chosen destination. Google may reject private, restricted or quota-limited links. Signed-in account fallback is not included in this preview.
+Pause and resume restart the request using saved partial data where supported. Cancelling a public link transfer removes its temporary download. Folder progress shows bytes present, including previous runs, and total size may be unavailable until completion.
 Keep the DriveLink subfolder beside Omni Explorer.exe. It bundles gdown 7.0.1 and Python, so Python installation is unnecessary. Optional helper increases package size.
+## Chrome extension
+
+The Windows installer includes the optional Chrome extension. In Chrome, open chrome://extensions, enable Developer mode, select Load unpacked, and choose the included chrome-extension directory. Use the arrows on Drive file cards or Download folder beside the folder name to send a transfer to Omni. A second launch reuses the current window.
