@@ -16,7 +16,7 @@ class OmniWindows {
  const string Reg=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\OmniExplorer";
  static string Folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs",Name);
  static string Bin=Path.Combine(Folder,Exe);
- static string[] Files={Exe,"OmniTools.exe","rclone.exe","privacy.txt","terms.txt","LICENSE","README.md","THIRD-PARTY-NOTICES.txt","logo.png"};
+ static string[] Files={Exe,"OmniTools.exe","rclone.exe","privacy.txt","terms.txt","LICENSE","README.md","THIRD-PARTY-NOTICES.txt","logo.png","google-desktop.json"};
  static bool Ask(string s){return MessageBox.Show(s,Name,MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes;}
  static void Tell(string s){MessageBox.Show(s,Name);}
  static string Temp(){return Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"Omni-"+Guid.NewGuid().ToString("N"))).FullName;}
@@ -101,23 +101,28 @@ class OmniWindows {
   }
   Shortcuts(true);
   Process.Start(Bin);
-  if(!silent && File.Exists(Path.Combine(Folder,"chrome-extension","manifest.json")) &&
-     Ask("Set up Download with Omni in Google Chrome?\n\nChrome requires you to enable Developer mode, click Load unpacked, and select the included chrome-extension folder.")){
-   var extension=Path.Combine(Folder,"chrome-extension");
-   var chrome=Array.Find(new[]{
-    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Google\Chrome\Application\chrome.exe"),
-    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),@"Google\Chrome\Application\chrome.exe"),
-    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Google\Chrome\Application\chrome.exe")
-   },File.Exists);
-   if(chrome!=null)Process.Start(chrome,"chrome://extensions/");
-   else Tell("Open chrome://extensions/ in Google Chrome. Select this folder with Load unpacked:\n\n"+extension);
-   Process.Start("explorer.exe","/select,\""+extension+"\"");
+  if(File.Exists(Path.Combine(Folder,"chrome-extension","manifest.json"))){
+   if(!silent || Ask("Set up the included Chrome extension now?")){
+    Process.Start(Path.Combine(Folder,"OmniTools.exe"),"chrome-setup");
+   }
   }
  }
 #else
  [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd,int n);
  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+ static void ChromeSetup(){
+  var extension=Path.Combine(Folder,"chrome-extension");
+  if(!File.Exists(Path.Combine(extension,"manifest.json")))throw new Exception("Reinstall Omni Explorer to restore the bundled Chrome extension.");
+  Tell("Chrome extension setup\n\n1. Enable Developer mode.\n2. Click Load unpacked.\n3. Select this folder:\n\n"+extension+"\n\nChrome requires this confirmation once per browser profile.");
+  var chrome=Array.Find(new[]{
+   Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Google\Chrome\Application\chrome.exe"),
+   Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),@"Google\Chrome\Application\chrome.exe"),
+   Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Google\Chrome\Application\chrome.exe")
+  },File.Exists);
+  if(chrome!=null)Process.Start(chrome,"chrome://extensions/");
+  Process.Start("explorer.exe","/select,\""+extension+"\"");
+ }
  static void Tray(Process app){
   var h=app.MainWindowHandle;
   if(h==IntPtr.Zero)throw new Exception("Could not locate the Omni window. Please retry.");
@@ -176,6 +181,7 @@ class OmniWindows {
    Install(args.Length>0 && args[0]=="--update");
 #else
    if(args.Length==0)return;
+   if(args[0]=="chrome-setup"){ChromeSetup();return;}
    if(args[0]=="notify"){
     using(var icon=new NotifyIcon())
     using(var timer=new Timer()){

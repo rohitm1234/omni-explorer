@@ -101,3 +101,7 @@ Keep the DriveLink subfolder beside Omni Explorer.exe. It bundles gdown 7.0.1 an
 ## Chrome extension
 
 The Windows installer includes the optional Chrome extension. In Chrome, open chrome://extensions, enable Developer mode, select Load unpacked, and choose the included chrome-extension directory. Use the arrows on Drive file cards or Download folder beside the folder name to send a transfer to Omni. A second launch reuses the current window.
+
+### Bundled Google sign-in and Chrome setup
+
+The Windows packages include Omni's Desktop OAuth client, so users can choose Sign in with Google without generating a JSON file. Google verification and project audience restrictions still apply. Chrome setup is offered by the installer and is also available in Settings > Transfers > Set up Chrome extension. Chrome requires Load unpacked once per profile.

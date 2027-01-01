@@ -359,6 +359,11 @@ impl App {
                         &mut self.st.chrome_integration,
                         tint,
                     );
+                    if u.button("Set up Chrome extension").clicked() {
+                        if companion("chrome-setup").is_err() {
+                            self.msg = "Reinstall Omni Explorer to restore Chrome setup.".into();
+                        }
+                    }
                     if link(u, "\u{e72c}", "Check for updates now") && companion("check").is_err() {
                         self.msg = "OmniTools.exe is missing from the app folder.".into();
                     }

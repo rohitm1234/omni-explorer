@@ -57,6 +57,14 @@ pub fn saved() -> Vec<PathBuf> {
             }
         }
     }
+    if let Ok(exe) = env::current_exe() {
+        let bundled = exe.with_file_name("google-desktop.json");
+        if let Some((id, _)) = client(&bundled) {
+            if ids.insert(id) {
+                paths.insert(0, bundled);
+            }
+        }
+    }
     paths.sort();
     paths
 }
