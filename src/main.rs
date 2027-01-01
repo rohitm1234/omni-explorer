@@ -838,7 +838,7 @@ impl App {
             let active: Vec<_> = self.jobs.iter().filter(|j| j.active() && j.task.down).collect();
             if active.is_empty() {
                 set_taskbar_progress(None);
-                c.send_viewport_cmd(ViewportCommand::Title("Omni Explorer v0.9.5".into()));
+                c.send_viewport_cmd(ViewportCommand::Title("Omni Explorer v0.9.6".into()));
             }
             else {
                 let done: u64 = active.iter().map(|j| j.m.done.load(Relaxed)).sum();
@@ -851,7 +851,7 @@ impl App {
                     format!("{} downloaded", bytes(done))
                 };
                 c.send_viewport_cmd(ViewportCommand::Title(format!(
-                    "{} · {} · Omni Explorer v0.9.5",
+                    "{} · {} · Omni Explorer v0.9.6",
                     if paused { "Paused" } else { "Downloading" }, progress
                 )));
             }
@@ -1890,7 +1890,7 @@ fn main() -> eframe::Result {
         height: 256,
     };
     eframe::run_native(
-        "Omni Explorer v0.9.5",
+        "Omni Explorer v0.9.6",
         eframe::NativeOptions {
             viewport: ViewportBuilder::default()
                 .with_icon(icon.clone())
