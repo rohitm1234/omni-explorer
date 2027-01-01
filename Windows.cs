@@ -19,6 +19,34 @@ class OmniWindows {
  static string[] Files={Exe,"OmniTools.exe","rclone.exe","privacy.txt","terms.txt","LICENSE","README.md","THIRD-PARTY-NOTICES.txt","logo.png","google-desktop.json"};
  static bool Ask(string s){return MessageBox.Show(s,Name,MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes;}
  static void Tell(string s){MessageBox.Show(s,Name);}
+ static Form SetupForm(string title,string description){
+  var form=new Form{
+   Text=Name+" "+Release.Number+" Setup",ClientSize=new Size(640,440),
+   StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,
+   MaximizeBox=false,MinimizeBox=false,BackColor=Color.FromArgb(25,34,41),
+   ForeColor=Color.FromArgb(236,244,247),Font=new Font("Segoe UI",10),
+   AutoScaleMode=AutoScaleMode.Dpi
+  };
+  try{form.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);}catch{}
+  var brand=new Label{Text="OMNI EXPLORER   /   "+Release.Number,Location=new Point(30,25),Size=new Size(570,24),ForeColor=Color.FromArgb(91,222,203)};
+  var heading=new Label{Text=title,Location=new Point(30,65),Size=new Size(580,40),Font=new Font("Segoe UI Semibold",21)};
+  var body=new Label{Text=description,Location=new Point(32,118),Size=new Size(575,105)};
+  form.Controls.AddRange(new Control[]{brand,heading,body});
+  return form;
+ }
+ static Button SetupButton(Form form,string text,int x,int y,int width){
+  var button=new Button{Text=text,Location=new Point(x,y),Size=new Size(width,38),
+   FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(47,70,78),ForeColor=Color.White};
+  button.FlatAppearance.BorderColor=Color.FromArgb(80,112,121);
+  form.Controls.Add(button);
+  return button;
+ }
+ static TextBox PathField(Form form,string path,int y){
+  var field=new TextBox{Text=path,ReadOnly=true,Location=new Point(32,y),Size=new Size(576,30),
+   BackColor=Color.FromArgb(36,48,56),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle};
+  form.Controls.Add(field);
+  return field;
+ }
  static string Temp(){return Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"Omni-"+Guid.NewGuid().ToString("N"))).FullName;}
  static void Shortcuts(bool install){
   foreach(var location in new[]{Environment.SpecialFolder.DesktopDirectory,Environment.SpecialFolder.Programs}){
@@ -38,7 +66,6 @@ class OmniWindows {
  }
 #if SETUP
  static void Install(bool silent=false){
-  if(!silent && !Ask("Install or update Omni Explorer "+Release.Number+" for your Windows account?\n\n"+Folder+"\n\nIncludes desktop and Start menu shortcuts."))return;
   CheckClosed();
   Directory.CreateDirectory(Folder);
   var stage=Directory.CreateDirectory(Path.Combine(Folder,Guid.NewGuid().ToString("N"))).FullName;
@@ -100,11 +127,37 @@ class OmniWindows {
    key.SetValue("UninstallString","\""+Path.Combine(Folder,"OmniTools.exe")+"\" uninstall");
   }
   Shortcuts(true);
-  Process.Start(Bin);
-  if(File.Exists(Path.Combine(Folder,"chrome-extension","manifest.json"))){
-   if(!silent || Ask("Set up the included Chrome extension now?")){
-    Process.Start(Path.Combine(Folder,"OmniTools.exe"),"chrome-setup");
-   }
+
+ }
+ static void Installer(){
+  using(var form=SetupForm("Set up your workspace",
+   "Install Omni Explorer for your Windows account.\nIncludes desktop and Start menu shortcuts, Google sign-in,\nand the optional Chrome extension.")){
+   PathField(form,Folder,234);
+   var chrome=new CheckBox{Text="Help me set up the Chrome extension after installation",Checked=true,
+    Location=new Point(32,280),Size=new Size(575,30)};
+   var progress=new ProgressBar{Location=new Point(32,325),Size=new Size(575,8),Visible=false,Style=ProgressBarStyle.Marquee};
+   form.Controls.AddRange(new Control[]{chrome,progress});
+   var install=SetupButton(form,"Install / Update",438,374,170);
+   var cancel=SetupButton(form,"Cancel",308,374,115);
+   bool busy=false,finished=false;
+   cancel.Click+=delegate{form.Close();};
+   form.FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy)e.Cancel=true;};
+   install.Click+=delegate{
+    if(finished){Process.Start(Bin);form.Close();return;}
+    busy=true;install.Enabled=false;cancel.Enabled=false;chrome.Enabled=false;progress.Visible=true;
+    var worker=new System.ComponentModel.BackgroundWorker();
+    worker.DoWork+=delegate{Install(true);};
+    worker.RunWorkerCompleted+=delegate(object sender,System.ComponentModel.RunWorkerCompletedEventArgs e){
+     busy=false;progress.Visible=false;install.Enabled=true;cancel.Enabled=true;
+     if(e.Error!=null){Tell(e.Error.Message);chrome.Enabled=true;return;}
+     finished=true;install.Text="Launch Omni";cancel.Text="Close";
+     foreach(Control control in form.Controls)
+      if(control is Label && control.Location.Y==65)control.Text="You're ready to explore";
+     if(chrome.Checked)Process.Start(Path.Combine(Folder,"OmniTools.exe"),"chrome-setup");
+    };
+    worker.RunWorkerAsync();
+   };
+   form.ShowDialog();
   }
  }
 #else
@@ -114,15 +167,31 @@ class OmniWindows {
  static void ChromeSetup(){
   var extension=Path.Combine(Folder,"chrome-extension");
   if(!File.Exists(Path.Combine(extension,"manifest.json")))throw new Exception("Reinstall Omni Explorer to restore the bundled Chrome extension.");
-  Tell("Chrome extension setup\n\n1. Enable Developer mode.\n2. Click Load unpacked.\n3. Select this folder:\n\n"+extension+"\n\nChrome requires this confirmation once per browser profile.");
-  var chrome=Array.Find(new[]{
-   Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Google\Chrome\Application\chrome.exe"),
-   Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),@"Google\Chrome\Application\chrome.exe"),
-   Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Google\Chrome\Application\chrome.exe")
-  },File.Exists);
-  if(chrome!=null)Process.Start(chrome,"chrome://extensions/");
-  Process.Start("explorer.exe","/select,\""+extension+"\"");
+  using(var form=SetupForm("Connect Chrome to Omni",
+   "1. Open Chrome Extensions and enable Developer mode.\n2. Click Load unpacked.\n3. Paste the folder path below into the folder picker and select it.")){
+   PathField(form,extension,230);
+   var copied=new Label{Text="Chrome asks you to confirm this once per profile.",Location=new Point(32,275),Size=new Size(575,38)};
+   form.Controls.Add(copied);
+   var copy=SetupButton(form,"Copy path",32,335,125);
+   copy.Click+=delegate{try{Clipboard.SetText(extension);copied.Text="Path copied. Paste it into Chrome's folder picker.";}catch(Exception e){copied.Text=e.Message;}};
+   var open=SetupButton(form,"Open Chrome",169,335,145);
+   open.Click+=delegate{
+    var chrome=Array.Find(new[]{
+     Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"Google\Chrome\Application\chrome.exe"),
+     Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),@"Google\Chrome\Application\chrome.exe"),
+     Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Google\Chrome\Application\chrome.exe")
+    },File.Exists);
+    if(chrome!=null)Process.Start(chrome,"chrome://extensions/");
+    else copied.Text="Open chrome://extensions/ in Google Chrome.";
+   };
+   var folder=SetupButton(form,"Open folder",326,335,130);
+   folder.Click+=delegate{Process.Start("explorer.exe","\""+extension+"\"");};
+   var done=SetupButton(form,"Done",478,384,130);
+   done.Click+=delegate{form.Close();};
+   form.ShowDialog();
+  }
  }
+
  static void Tray(Process app){
   var h=app.MainWindowHandle;
   if(h==IntPtr.Zero)throw new Exception("Could not locate the Omni window. Please retry.");
@@ -176,9 +245,11 @@ class OmniWindows {
  }
 #endif
  [STAThread] static void Main(string[] args){
+  Application.EnableVisualStyles();
+  Application.SetCompatibleTextRenderingDefault(false);
   try{
 #if SETUP
-   Install(args.Length>0 && args[0]=="--update");
+   Installer();
 #else
    if(args.Length==0)return;
    if(args[0]=="chrome-setup"){ChromeSetup();return;}
